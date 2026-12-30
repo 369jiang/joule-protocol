@@ -2,23 +2,26 @@
 Post-Quantum Hash-Based Cryptography Module for The Joule Protocol (v1.0)
 =========================================================================
 Zero-dependency, pure Python 3.9+ reference implementation of hash-based
-post-quantum signatures: Winternitz One-Time Signatures (WOTS+, w=16)
+post-quantum signatures: stateful Winternitz One-Time Signatures (WOTS+, w=16)
 aggregated into an XMSS-style Merkle Hash Tree over SHA3-256 / SHA3-512.
 
 Security Foundations:
 - ZERO reliance on elliptic curves (secp256k1/Ed25519), RSA, or pairing
   assumptions vulnerable to Shor's quantum algorithm or algebraic AI attacks.
 - Security reduces solely to the preimage and second-preimage resistance of
-  NIST FIPS 202 (SHA-3 / Keccak), aligning with the hash-based design family
-  standardized in NIST FIPS 205 (SLH-DSA / SPHINCS+) and RFC 8391 (XMSS).
+  NIST FIPS 202 (SHA-3 / Keccak), mirroring the stateful hash-based metering
+  architecture (RFC 8391 / NIST SP 800-208 XMSS class) paired in Section 9
+  (Attack 6) with stateless NIST FIPS 205 (SLH-DSA) for general wallets and
+  NIST FIPS 204 (ML-DSA) + recursive zk-STARK signature aggregation.
 - Addresses are 256-bit truncated SHA3-512 commitments to the Merkle root
-  (never exposing public keys on-chain prior to spend), paired with optional
-  commit-reveal spend commitments to prevent quantum mempool front-running.
+  (never exposing public keys on-chain prior to spend), paired with an
+  un-griefable Commit-Reveal spend sequence blocking quantum mempool
+  front-running.
 
 NOTE: Intended for open-source protocol simulation, verification, and
-educational demonstration. Production deployments should use audited
-constant-time C/Rust implementations of NIST FIPS 204 (ML-DSA) + FIPS 205
-(SLH-DSA) in a hybrid crypto-agile verifier.
+adversarial scholarly review. Production deployments should use audited
+constant-time C/Rust implementations of NIST FIPS 204 (ML-DSA), FIPS 205
+(SLH-DSA), and hardware-enforced stateful XMSS in a crypto-agile verifier.
 """
 
 from __future__ import annotations
@@ -125,13 +128,13 @@ def _hash_node(left: bytes, right: bytes, pub_seed: bytes, height: int, index: i
 
 @dataclass(frozen=True)
 class PQSignature:
-    """Self-contained post-quantum Merkle-WOTS+ signature."""
+    """Self-contained stateful post-quantum Merkle-WOTS+ signature."""
     leaf_index: int
     wots_sig: Tuple[bytes, ...]
     auth_path: Tuple[bytes, ...]
     pub_seed: bytes
     merkle_root: bytes
-    algorithm: str = "WOTS+-MERKLE-SHA3-256 (FIPS-205-Class Hash-Based)"
+    algorithm: str = "WOTS+-MERKLE-SHA3 (Stateful XMSS-Class Hash-Based)"
 
     def byte_size(self) -> int:
         return (
