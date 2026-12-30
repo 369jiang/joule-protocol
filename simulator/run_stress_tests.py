@@ -6,12 +6,12 @@ Run directly with zero external dependencies (Python 3.9+ stdlib only):
     python3 simulator/run_stress_tests.py
 
 Proves and stress-tests all 7 core claims of The Joule Protocol paper:
-  [TEST 1] Post-Quantum Cryptography (WOTS+-Merkle over SHA3-256/512 + Commit-Reveal)
-  [TEST 2] Attack 1: Circular Battery-Meter Spoofing & Kirchhoff Bus Fraud Slashing
-  [TEST 3] Attack 2: Duck Curve Midday Solar Curtailment & Fossil-Fuel Whitelist Gate
-  [TEST 4] Eq. (1) & Eq. (2): 365-Day Split-Demurrage & Physical Solvency Invariant
-  [TEST 5] Eq. (3): Bilateral No-Arbitrage Corridor Under -40% Crash & +60% Bubble
-  [TEST 6] Section 5.2: Shadow-Banking Double-Pledge Rehypothecation Block
+  [TEST 1] Post-Quantum Cryptography (WOTS+-Merkle over SHA-3 + Un-Griefable Commit-Reveal)
+  [TEST 2] Attack 1: Circular Storage-Meter Spoofing, Storage-Mint Gate & Kirchhoff Slashing
+  [TEST 3] Attack 2 & Sec 4.2: Duck Curve Midday Curtailment & Fossil-Fuel Whitelist Gate
+  [TEST 4] Eqs. (1)-(2): 365-Day Split-Demurrage, Real-Time Clearing & Hard Solvency Guards
+  [TEST 5] Eq. (3): Bilateral No-Arbitrage Corridor Under -40% Panic & +60% Bubble
+  [TEST 6] Section 5.2: PQ-Authorized Single-Encumbrance Custody & Rehypothecation Block
   [TEST 7] Section 1, 4.1 & 8: Dual-Channel Circulation & Swarm Democracy Firewall
 """
 
@@ -52,7 +52,7 @@ def banner(title: str) -> None:
 
 
 def test_1_post_quantum_crypto() -> None:
-    banner("TEST 1: Post-Quantum Hash-Based Signatures (WOTS+-Merkle / SHA3) + Commit-Reveal")
+    banner("TEST 1: Post-Quantum Hash-Based Signatures (WOTS+-Merkle / SHA-3) + Commit-Reveal")
     alice = PQKeyPair.generate(height=3)
     bob = PQKeyPair.generate(height=3)
     mallory = PQKeyPair.generate(height=3)
@@ -75,7 +75,7 @@ def test_1_post_quantum_crypto() -> None:
         reuse_blocked = True
     assert reuse_blocked, "OTS leaf reuse was not blocked!"
 
-    # 1e. Commit-Reveal blocks even an instantaneous quantum mempool front-runner
+    # 1e. Un-griefable Commit-Reveal blocks even an instantaneous quantum mempool front-runner
     ledger = JouleLedger()
     bus = SubstationBus("BUS-PQC-01")
     meter = PQKeyPair.generate(height=3)
@@ -91,6 +91,8 @@ def test_1_post_quantum_crypto() -> None:
     salt = secrets.token_bytes(32)
     commit_hash = compute_commit_reveal_hash(utxo.utxo_id, bob.address, salt)
     ledger.commit_spend(utxo.utxo_id, commit_hash)
+    # Attacker tries to grief Alice by injecting a junk commit hash; un-griefable set preserves Alice's commit!
+    ledger.commit_spend(utxo.utxo_id, secrets.token_bytes(64))
 
     # Hypothetical quantum attacker tries to hijack spend in mempool to Mallory's address
     frontrun_blocked = False
@@ -101,7 +103,7 @@ def test_1_post_quantum_crypto() -> None:
         frontrun_blocked = True
     assert frontrun_blocked, "Quantum mempool front-running was not blocked!"
 
-    # Legitimate reveal to Bob succeeds
+    # Legitimate reveal to Bob succeeds even after attacker's griefing commit!
     good_payload = f"TRANSFER|{utxo.utxo_id}|{bob.address}|{10*JOULES_PER_EXER:.2f}|{ledger.now_s:.2f}".encode()
     recv, _ = ledger.transfer_utxo(utxo.utxo_id, bob.address, 10 * JOULES_PER_EXER, alice.sign(good_payload), salt)
     assert recv.owner_addr == bob.address
@@ -109,24 +111,33 @@ def test_1_post_quantum_crypto() -> None:
     print(f"  [PASS] Algorithm: {sig.algorithm}")
     print(f"  [PASS] Hash-committed address: {alice.address} (PK hidden pre-spend)")
     print(f"  [PASS] Signature size: {sig.byte_size()} bytes | Zero elliptic-curve/RSA exposure")
-    print("  [PASS] Payload tampering, WOTS+ replay, OTS reuse, and mempool front-running ALL BLOCKED.")
+    print("  [PASS] Tampering, replay, OTS reuse, mempool front-running & commit griefing ALL BLOCKED.")
 
 
-def test_2_circular_battery_and_kirchhoff_fraud() -> None:
-    banner("TEST 2 (Attack 1): Circular Battery-Meter Spoofing & Kirchhoff Fraud Slashing")
-    # 2a. Second Law of Thermodynamics defeats circular battery loop
-    eta_rt = 0.85  # Realistic lithium-ion round-trip efficiency (< 1.0)
+def test_2_circular_storage_and_kirchhoff_fraud() -> None:
+    banner("TEST 2 (Attack 1): Circular Storage-Meter Spoofing & Kirchhoff Fraud Slashing")
+    # 2a. Protocol bars registered storage assets from re-minting new Exers upon discharge
+    ledger = JouleLedger()
+    storage_mint_blocked = False
+    try:
+        storage_node = CleanEnergyNode("BESS-01", "exer1bess", "storage", PQKeyPair.generate(2), 500 * JOULES_PER_EXER)
+        ledger.register_clean_node(storage_node)
+    except ProtocolError:
+        storage_mint_blocked = True
+    assert storage_mint_blocked, "Storage discharge should never be permitted to re-mint Exers!"
+    print("  [PASS] Registered storage assets barred from primary minting (discharge only releases E_stored).")
+
+    # 2b. Even if an attacker disguises a hidden battery as primary generation, 2nd Law drains it (10%-20%/cycle)
+    eta_rt = 0.85  # Within physical round-trip storage efficiency range [0.80, 0.90]
     eta_grid = 0.94
     balance_mj = 100.0
-    print(f"  Starting attacker energy balance: {balance_mj:.2f} MJ")
+    print(f"  Starting disguised-battery attacker balance: {balance_mj:.2f} MJ")
     for cycle in range(1, 6):
-        # Attacker burns 100% to charge battery, gets at most eta_rt * eta_grid back
         balance_mj = balance_mj * eta_rt * eta_grid
-        print(f"    Loop #{cycle}: remaining value = {balance_mj:.2f} MJ (guaranteed thermodynamic loss!)")
+        print(f"    Loop #{cycle}: remaining value = {balance_mj:.2f} MJ (irreducible thermodynamic loss)")
     assert balance_mj < 35.0, "Second law did not drain circular attacker!"
 
-    # 2b. Attacker tries to forge smart meter telemetry (claims 500 kW, substation sees 0 W)
-    ledger = JouleLedger()
+    # 2c. Attacker tries to forge smart meter telemetry (claims 500 kW, substation sees 0 W)
     bus = SubstationBus("BUS-SUB-02")
     attacker_owner = PQKeyPair.generate(height=3)
     attacker_meter = PQKeyPair.generate(height=3)
@@ -143,8 +154,10 @@ def test_2_circular_battery_and_kirchhoff_fraud() -> None:
     except KirchhoffFraudError as exc:
         fraud_caught = True
         print(f"  [PASS] {exc}")
-    assert fraud_caught and rogue_node.quarantined and rogue_node.slashed_joules == 500 * JOULES_PER_EXER
-    print("  [PASS] Second Law + Kirchhoff Bus Telemetry defeat both physical & forged looping.")
+    assert fraud_caught and rogue_node.quarantined
+    assert rogue_node.slashed_joules == 500 * JOULES_PER_EXER
+    assert ledger.slashing_insurance_reserve_joules == 500 * JOULES_PER_EXER
+    print("  [PASS] Second Law + Kirchhoff Bus Telemetry + E_ins(t) Slashing defeat all spoofing vectors.")
 
 
 def test_3_duck_curve_and_fossil_gate() -> None:
@@ -178,7 +191,7 @@ def test_3_duck_curve_and_fossil_gate() -> None:
     assert res_dump is None, "Curtailed power should yield 0 minting!"
     print("  [PASS] Midday excess dumped to saturated grid -> alpha_grid = 0.0 -> 0 Exers minted.")
 
-    # Same 1 MW routed to certified battery storage / flexible ASI compute -> alpha_grid = 1.0!
+    # Same 1 MW routed to certified storage / flexible ASI compute -> alpha_grid = 1.0!
     p2 = f"MINT|SOLAR-DESERT|BUS-NOON|1000000.00|3600.00|{ledger.now_s:.2f}".encode()
     res_stored = ledger.mint_from_generation(
         "SOLAR-DESERT", saturated_bus, 1_000_000.0, 3600.0,
@@ -193,22 +206,24 @@ def test_3_duck_curve_and_fossil_gate() -> None:
 
 
 def test_4_365_day_solvency_and_split_demurrage() -> None:
-    banner("TEST 4 (Eq. 1 & Eq. 2): 365-Day Thermodynamic Solvency & Split Demurrage Audit")
+    banner("TEST 4 (Eqs. 1-2): 365-Day Solvency, Real-Time Clearing & Hard Unbond Guards")
     ledger = JouleLedger(lambda_phys_yr=0.015, lambda_div_yr=0.010, eta_grid=0.94)
     bus = SubstationBus("BUS-MAIN")
     owner = PQKeyPair.generate(height=4)
     meter = PQKeyPair.generate(height=4)
+    consumer = PQKeyPair.generate(height=4)
     node = CleanEnergyNode("SOLAR-BASE", owner.address, "solar", meter, bonded_stake_joules=200 * JOULES_PER_EXER)
     ledger.register_clean_node(node)
 
-    # Mint 1,000 kWh gross -> 940 Exers stored physically
+    # 4a. Mint 1,000 kWh gross -> 940 Exers stored physically
     p = f"MINT|SOLAR-BASE|BUS-MAIN|1000000.00|3600.00|{ledger.now_s:.2f}".encode()
-    ledger.mint_from_generation(
+    u0 = ledger.mint_from_generation(
         "SOLAR-BASE", bus, 1_000_000.0, 3600.0, 1_000_000.0 * (1 - bus.line_loss_fraction), True, meter.sign(p)
     )
+    assert u0 is not None
     start_exers = ledger.balance_exers(owner.address)
 
-    # Simulate 365 daily ticks checking Eq. (2) Solvency at EVERY single day!
+    # 4b. Simulate 365 daily ticks checking Eq. (2) Solvency at EVERY single day!
     day_s = SECONDS_PER_YEAR / 365.25
     for _ in range(365):
         ledger.advance_time(day_s)
@@ -216,26 +231,49 @@ def test_4_365_day_solvency_and_split_demurrage() -> None:
     end_holder = ledger.balance_exers(owner.address)
     end_div = ledger.solar_dividend_pool_joules / JOULES_PER_EXER
     end_total = ledger.total_circulating_joules() / JOULES_PER_EXER
-    end_backing = (ledger.e_stored_joules + ledger.e_bonded_joules) / JOULES_PER_EXER
 
-    # Verify generator CANNOT unbond stake below circulating M_J(t)
-    unbond_blocked = False
+    # Unbonding 200 Exers succeeds here because E_stored covers 100% of M_J(t) identically!
+    ledger.unbond_node_capacity("SOLAR-BASE", 200 * JOULES_PER_EXER)
+    ledger.assert_solvency()
+
+    # 4c. Real-time grid clearing: generator credited eta_grid*P_gen, consumer burns eta_grid*P_gen -> Delta M_J == 0
+    m_before = ledger.total_circulating_joules()
+    tx_p = f"TRANSFER|{u0.utxo_id}|{consumer.address}|{100*JOULES_PER_EXER:.2f}|{ledger.now_s:.2f}".encode()
+    c_utxo, _ = ledger.transfer_utxo(u0.utxo_id, consumer.address, 100 * JOULES_PER_EXER, owner.sign(tx_p))
+
+    rt_power_w = 50_000.0  # 50 kW for 1 hour -> 47 Exers net delivered after eta_grid=0.94
+    rt_net_j = ledger.eta_grid * rt_power_w * 3600.0
+    m_sig = meter.sign(f"RTCLEAR_MINT|SOLAR-BASE|BUS-MAIN|{rt_power_w:.2f}|3600.00|{ledger.now_s:.2f}".encode())
+    c_sig = consumer.sign(f"RTCLEAR_BURN|{c_utxo.utxo_id}|{rt_net_j:.2f}|{ledger.now_s:.2f}".encode())
+    ledger.settle_realtime_grid_clearing(
+        "SOLAR-BASE", bus, c_utxo.utxo_id, rt_power_w, 3600.0,
+        rt_power_w * (1 - bus.line_loss_fraction), m_sig, c_sig
+    )
+    m_after = ledger.total_circulating_joules()
+    assert abs(m_after - m_before) < 1e-6, "Real-time grid clearing must preserve Delta M_J == 0!"
+
+    # 4d. Verify hard Eq. (2) guard REJECTS unbonding when bonded reserve is required for coverage!
+    node2_meter = PQKeyPair.generate(height=3)
+    node2 = CleanEnergyNode("HYDRO-BOND", owner.address, "hydro", node2_meter, bonded_stake_joules=150 * JOULES_PER_EXER)
+    ledger.register_clean_node(node2)
+    p2 = f"MINT|HYDRO-BOND|BUS-MAIN|100000.00|3600.00|{ledger.now_s:.2f}".encode()
+    # Non-stored mint backed by E_bonded(t):
+    ledger.mint_from_generation(
+        "HYDRO-BOND", bus, 100_000.0, 3600.0, 100_000.0 * (1 - bus.line_loss_fraction), False, node2_meter.sign(p2)
+    )
+    unbond_rejected = False
     try:
-        # Remove all bonded reserve + try to breach solvency after simulating extra minting
-        ledger.unbond_node_capacity("SOLAR-BASE", 200 * JOULES_PER_EXER)
-        # Re-check: still solvent because E_stored covers M_J(t)! Now verify exact stored backing:
-        ledger.assert_solvency()
-        unbond_blocked = True  # Solvent even with 0 bonded stake because E_stored decayed at exact lambda_phys!
+        ledger.unbond_node_capacity("HYDRO-BOND", 100 * JOULES_PER_EXER)
     except SolvencyViolationError:
-        unbond_blocked = False
-    assert unbond_blocked, "Split demurrage failed to preserve pure storage solvency!"
+        unbond_rejected = True
+    assert unbond_rejected, "Hard Eq. (2) unbonding guard failed to block under-collateralization!"
 
     print(f"  Day 0 Holder Balance   : {start_exers:.4f} Exers")
     print(f"  Day 365 Holder Balance : {end_holder:.4f} Exers (exact ~2.47% annual carrying cost)")
     print(f"  Day 365 Dividend Pool  : {end_div:.4f} Exers (reallocated from lambda_div=1.0%/yr)")
-    print(f"  Day 365 Entropy Burned : {ledger.total_burned_entropy_joules / JOULES_PER_EXER:.4f} Exers (mirrors battery self-discharge)")
-    print(f"  Day 365 Solvency Check : M_J={end_total:.4f} Exers <= E_stored={ledger.e_stored_joules/JOULES_PER_EXER:.4f} Exers [EXACT MATCH!]")
-    print("  [PASS] Split demurrage (lambda_phys + lambda_div) preserves Eq. (2) Solvency across 365 days!")
+    print(f"  Day 365 Entropy Burned : {ledger.total_burned_entropy_joules / JOULES_PER_EXER:.4f} Exers (mirrors grid-storage dissipation)")
+    print(f"  Day 365 Solvency Check : M_J={end_total:.4f} Exers == E_stored={ledger.e_stored_joules/JOULES_PER_EXER:.4f} Exers [EXACT MATCH]")
+    print("  [PASS] Real-time clearing preserves Delta M_J = 0; hard Eq. (2) guard blocks unsafe unbonding!")
 
 
 def test_5_no_arbitrage_price_corridor() -> None:
@@ -252,10 +290,11 @@ def test_5_no_arbitrage_price_corridor() -> None:
 
 
 def test_6_shadow_banking_rehypothecation_block() -> None:
-    banner("TEST 6 (Sec 5.2): Shadow-Banking Double-Pledge Rehypothecation Attack")
+    banner("TEST 6 (Sec 5.2): PQ-Authorized Escrow & Shadow-Banking Rehypothecation Block")
     ledger = JouleLedger()
     bus = SubstationBus("BUS-FIN")
     shadow_bank = PQKeyPair.generate(height=3)
+    griefer = PQKeyPair.generate(height=3)
     meter = PQKeyPair.generate(height=3)
     node = CleanEnergyNode("SOLAR-FIN", shadow_bank.address, "solar", meter, 500 * JOULES_PER_EXER)
     ledger.register_clean_node(node)
@@ -266,19 +305,30 @@ def test_6_shadow_banking_rehypothecation_block() -> None:
     )
     assert utxo is not None
 
-    # Legitimate first collateral lock to Repo Counterparty A
-    ledger.lock_utxo_escrow(utxo.utxo_id, "REPO_COUNTERPARTY_A")
+    # 6a. Unauthorized third party CANNOT grief-lock someone else's UTXO
+    grief_blocked = False
+    try:
+        gp = f"ENCUMBER|{utxo.utxo_id}|GRIEF_LOCK|{ledger.now_s:.2f}".encode()
+        ledger.lock_utxo_escrow(utxo.utxo_id, "GRIEF_LOCK", griefer.sign(gp))
+    except PostQuantumAuthError:
+        grief_blocked = True
+    assert grief_blocked, "Unauthorized escrow grief-lock was not blocked!"
 
-    # Shadow bank attempts to rehypothecate exact same UTXO to Counterparty B
+    # 6b. Legitimate PQ-signed first collateral lock to Repo Counterparty A
+    ep1 = f"ENCUMBER|{utxo.utxo_id}|REPO_COUNTERPARTY_A|{ledger.now_s:.2f}".encode()
+    ledger.lock_utxo_escrow(utxo.utxo_id, "REPO_COUNTERPARTY_A", shadow_bank.sign(ep1))
+
+    # 6c. Shadow bank attempts to rehypothecate exact same UTXO to Counterparty B
     blocked = False
     try:
-        ledger.lock_utxo_escrow(utxo.utxo_id, "REPO_COUNTERPARTY_B")
+        ep2 = f"ENCUMBER|{utxo.utxo_id}|REPO_COUNTERPARTY_B|{ledger.now_s:.2f}".encode()
+        ledger.lock_utxo_escrow(utxo.utxo_id, "REPO_COUNTERPARTY_B", shadow_bank.sign(ep2))
     except RehypothecationViolationError as exc:
         blocked = True
         print(f"  [PASS] {exc}")
     assert blocked
 
-    # Shadow bank also tries to spend/transfer the encumbered UTXO behind Counterparty A's back
+    # 6d. Shadow bank also tries to spend/transfer the encumbered UTXO behind Counterparty A's back
     spend_blocked = False
     try:
         tp = f"TRANSFER|{utxo.utxo_id}|exer1other|{10*JOULES_PER_EXER:.2f}|{ledger.now_s:.2f}".encode()
@@ -286,7 +336,7 @@ def test_6_shadow_banking_rehypothecation_block() -> None:
     except RehypothecationViolationError:
         spend_blocked = True
     assert spend_blocked
-    print("  [PASS] UTXO single-encumbrance custody makes collateral rehypothecation mathematically impossible.")
+    print("  [PASS] PQ-authorized single-encumbrance custody blocks both griefing & collateral rehypothecation.")
 
 
 def test_7_dual_channel_and_constitutional_firewall() -> None:
@@ -315,17 +365,19 @@ def test_7_dual_channel_and_constitutional_firewall() -> None:
     ledger.transfer_utxo(utxo_a.utxo_id, citizen_b.address, 3 * JOULES_PER_EXER, citizen_a.sign(tp))
     print(f"  [PASS] Channel 2 (Human <-> Human): Citizen B voluntarily received {ledger.balance_exers(citizen_b.address):.2f} Exers.")
 
-    # Universal Solar Dividend after 30 days reaches Citizen B unconditionally
+    # Universal Solar Dividend after 30 days flows from D(t) back into U(t) with Delta M_J == 0
     ledger.advance_time(30 * 86400.0)
+    m_before_div = ledger.total_circulating_joules()
     div_per_human = ledger.distribute_solar_dividend([citizen_a.address, citizen_b.address, whale.address])
-    assert div_per_human > 0.0
-    print(f"  [PASS] Universal Solar Dividend distributed equally: +{div_per_human/JOULES_PER_EXER:.5f} Exers per verified citizen.")
+    m_after_div = ledger.total_circulating_joules()
+    assert div_per_human > 0.0 and abs(m_after_div - m_before_div) < 1e-6
+    print(f"  [PASS] Universal Solar Dividend distributed equally (Delta M_J=0): +{div_per_human/JOULES_PER_EXER:.5f} Exers/citizen.")
 
     # Constitutional Firewall: 1 Verified Human = 1 Vote; Whale's Exers have ZERO voting power
     n_a = ledger.governance.register_zk_personhood(b"human_a_zk_secret")
     n_b = ledger.governance.register_zk_personhood(b"human_b_zk_secret")
     n_w = ledger.governance.register_zk_personhood(b"whale_zk_secret")
-    ledger.governance.create_proposal("PROP-01", "Adjust physical battery decay parameter lambda_phys")
+    ledger.governance.create_proposal("PROP-01", "Calibrate grid-storage dissipation parameter lambda_phys")
 
     plutocracy_blocked = False
     try:
@@ -349,7 +401,7 @@ def main() -> None:
     print("  THE JOULE PROTOCOL (v1.0) — THERMODYNAMIC & POST-QUANTUM STRESS-TEST SUITE")
     print("============================================================================")
     test_1_post_quantum_crypto()
-    test_2_circular_battery_and_kirchhoff_fraud()
+    test_2_circular_storage_and_kirchhoff_fraud()
     test_3_duck_curve_and_fossil_gate()
     test_4_365_day_solvency_and_split_demurrage()
     test_5_no_arbitrage_price_corridor()
